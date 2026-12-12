@@ -40,6 +40,7 @@ namespace InputVisualizer.UI
         private HorizontalStackPanel _mainMenuContainer;
         private Dialog _waitMessageBox = null;
         private Timer _listeningCooldownTimer;
+        private InputVisualizer _visualizer;
 
         public bool ListeningForInput => _listeningForInput;
         private JoystickState _initialJoystickState;
@@ -51,7 +52,7 @@ namespace InputVisualizer.UI
         public event EventHandler MisterSettingsUpdated;
         public event EventHandler MisterConnectionRequested;
         public event EventHandler DisplaySettingsUpdated;
-        public event EventHandler GeneralSettingsUpdated;
+        public event EventHandler NetworkSettingsUpdated;
         public event EventHandler<Usb2SnesGameChangedEventArgs> Usb2SnesGameChanged;
         public event EventHandler RefreshInputSources;
 
@@ -60,6 +61,10 @@ namespace InputVisualizer.UI
             MyraEnvironment.Game = game;
             _config = config;
             _gameState = gameState;
+
+            // The Game passed in is our InputVisualizer instance; keep a reference
+            // so display-config changes (e.g. shape type) can be applied live.
+            _visualizer = game as InputVisualizer;
 
             _listeningCooldownTimer = new Timer();
             _listeningCooldownTimer.Elapsed += ListeningCooldownTimerElapsed;
@@ -171,12 +176,12 @@ namespace InputVisualizer.UI
             };
 
             var menuItemGeneral = new MenuItem();
-            menuItemGeneral.Text = "General Settings";
-            menuItemGeneral.Id = "menuItemGeneral";
+            menuItemGeneral.Id = "menuItemNetworkSettings";
+            menuItemGeneral.Text = "Network Settings";
 
             menuItemGeneral.Selected += (s, a) =>
             {
-                ShowGeneralSettingsDialog();
+                ShowNetworkSettingsDialog();
             };
 
             var menuItemInputs = new MenuItem();
@@ -672,6 +677,24 @@ namespace InputVisualizer.UI
             }
         }
 
+// made windows scrollable instead of being confined.
+
+        private ScrollViewer MakeScrollable(Widget content)
+        {
+            var viewport = MyraEnvironment.Game?.GraphicsDevice?.Viewport;
+            var maxWidth = Math.Max(320, (viewport?.Width ?? 1024) - 120);
+            var maxHeight = Math.Max(240, (viewport?.Height ?? 768) - 140);
+
+            return new ScrollViewer
+            {
+                Content = content,
+                ShowHorizontalScrollBar = true,
+                ShowVerticalScrollBar = true,
+                MaxWidth = maxWidth,
+                MaxHeight = maxHeight
+            };
+        }
+
         public void ShowConfigureMisterDialog()
         {
             var buttonMapWidgets = new List<Widget>();
@@ -817,7 +840,7 @@ namespace InputVisualizer.UI
             container.Widgets.Add(mainConfigGrid);
             container.Widgets.Add(buttonConfigGrid);
 
-            dialog.Content = container;
+            dialog.Content = MakeScrollable(container);
             dialog.ConfirmKey = Keys.None;
             dialog.CloseKey = Keys.None;
             dialog.ButtonCancel.Visible = false;
@@ -914,7 +937,7 @@ namespace InputVisualizer.UI
 
             DrawButtonMappings(_gameState.ActiveGamepadConfig.ButtonMappingSet.ButtonMappings, grid, buttonMapWidgets, 3, showMapButton: true);
 
-            dialog.Content = grid;
+            dialog.Content = MakeScrollable(grid);
             dialog.ConfirmKey = Keys.None;
             dialog.CloseKey = Keys.None;
             dialog.ButtonCancel.Visible = false;
@@ -1012,7 +1035,7 @@ namespace InputVisualizer.UI
 
             DrawButtonMappings(_gameState.ActiveJoystickConfig.ButtonMappingSet.ButtonMappings, grid, buttonMapWidgets, 3, showMapButton: true);
 
-            dialog.Content = grid;
+            dialog.Content = MakeScrollable(grid);
             dialog.ConfirmKey = Keys.None;
             dialog.CloseKey = Keys.None;
             dialog.ButtonCancel.Visible = false;
@@ -1084,11 +1107,31 @@ namespace InputVisualizer.UI
                 }
             }
             grid.Widgets.Add(comPortCombo);
+// the rest of the com port forwarding stuffs.
 
-            var styleLabel = CreateLabel("Style:", 1, 0, 1, 1);
+            var forwardComPortLabel = CreateLabel("Forward COM Port:", 1, 0, 1, 1);
+            grid.Widgets.Add(forwardComPortLabel);
+
+            var forwardComPortCombo = CreateComboBox(1, 1, 1, 4);
+            forwardComPortCombo.HorizontalAlignment = HorizontalAlignment.Right;
+            var noForwardPortItem = new ListItem("(None)", Color.White, string.Empty);
+            forwardComPortCombo.Items.Add(noForwardPortItem);
+            forwardComPortCombo.SelectedItem = noForwardPortItem;
+            foreach (var name in SerialPort.GetPortNames())
+            {
+                var item = new ListItem(name, Color.White, name);
+                forwardComPortCombo.Items.Add(item);
+                if (string.Equals(_config.RetroSpyConfig.ForwardComPortName, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    forwardComPortCombo.SelectedItem = item;
+                }
+            }
+            grid.Widgets.Add(forwardComPortCombo);
+
+            var styleLabel = CreateLabel("Style:", 2, 0, 1, 1);
             grid.Widgets.Add(styleLabel);
 
-            var styleCombo = CreateComboBox(1, 1, 1, 4);
+            var styleCombo = CreateComboBox(2, 1, 1, 4);
             styleCombo.HorizontalAlignment = HorizontalAlignment.Right;
             foreach (RetroSpyControllerType value in Enum.GetValues(typeof(RetroSpyControllerType)))
             {
@@ -1102,15 +1145,15 @@ namespace InputVisualizer.UI
             styleCombo.SelectedIndexChanged += (o, e) =>
             {
                 _config.RetroSpyConfig.ControllerType = (RetroSpyControllerType)styleCombo.SelectedItem.Tag;
-                DrawButtonMappings(_config.RetroSpyConfig.GetMappingSet(_config.RetroSpyConfig.ControllerType).ButtonMappings, grid, buttonMapWidgets, 3);
+                DrawButtonMappings(_config.RetroSpyConfig.GetMappingSet(_config.RetroSpyConfig.ControllerType).ButtonMappings, grid, buttonMapWidgets, 4);
             };
             grid.Widgets.Add(styleCombo);
 
-            var visibleLabel = CreateLabel("Visible", 2, 0, 1, 1);
-            var buttonLabel = CreateLabel("Button", 2, 1, 1, 1);
-            var colorLabel = CreateLabel("Color", 2, 2, 1, 1);
-            var frameLabel = CreateLabel("Max Frames", 2, 3, 1, 1);
-            var orderLabel = CreateLabel("Order", 2, 4, 1, 2);
+            var visibleLabel = CreateLabel("Visible", 3, 0, 1, 1);
+            var buttonLabel = CreateLabel("Button", 3, 1, 1, 1);
+            var colorLabel = CreateLabel("Color", 3, 2, 1, 1);
+            var frameLabel = CreateLabel("Max Frames", 3, 3, 1, 1);
+            var orderLabel = CreateLabel("Order", 3, 4, 1, 2);
             orderLabel.HorizontalAlignment = HorizontalAlignment.Center;
 
             grid.Widgets.Add(visibleLabel);
@@ -1119,9 +1162,9 @@ namespace InputVisualizer.UI
             grid.Widgets.Add(frameLabel);
             grid.Widgets.Add(orderLabel);
 
-            DrawButtonMappings(_config.RetroSpyConfig.GetMappingSet(_config.RetroSpyConfig.ControllerType).ButtonMappings, grid, buttonMapWidgets, 3);
+            DrawButtonMappings(_config.RetroSpyConfig.GetMappingSet(_config.RetroSpyConfig.ControllerType).ButtonMappings, grid, buttonMapWidgets, 4);
 
-            dialog.Content = grid;
+            dialog.Content = MakeScrollable(grid);
             dialog.ConfirmKey = Keys.None;
             dialog.CloseKey = Keys.None;
             dialog.ButtonCancel.Visible = false;
@@ -1135,6 +1178,7 @@ namespace InputVisualizer.UI
                 {
                     _config.RetroSpyConfig.ComPortName = (string)comPortCombo.SelectedItem.Tag;
                 }
+                _config.RetroSpyConfig.ForwardComPortName = forwardComPortCombo.SelectedItem?.Tag as string;
                 _config.RetroSpyConfig.ControllerType = (RetroSpyControllerType)styleCombo.SelectedItem.Tag;
 
                 RetroSpySettingsUpdated?.Invoke(this, EventArgs.Empty);
@@ -1183,7 +1227,7 @@ namespace InputVisualizer.UI
 
             DrawButtonMappings(_config.Usb2SnesConfig.ButtonMappingSet.ButtonMappings, grid, buttonMapWidgets, 1);
 
-            dialog.Content = grid;
+            dialog.Content = MakeScrollable(grid);
             dialog.ConfirmKey = Keys.None;
             dialog.CloseKey = Keys.None;
             dialog.ButtonCancel.Visible = false;
@@ -1403,11 +1447,11 @@ namespace InputVisualizer.UI
             var aboutLabels = new List<Label>
             {
                 CreateLabel("Version:", 0, 0, 1, 1),
-                CreateLabel("1.6.5", 0, 1, 1, 1),
-                CreateLabel("Author:", 1, 0, 1, 1),
+                CreateLabel("1.7", 0, 1, 1, 1),
+                CreateLabel("Original Author:", 1, 0, 1, 1),
                 CreateLabel("KungFusedMike", 1, 1, 1, 1),
-                CreateLabel("Email:", 2, 0, 1, 1),
-                CreateLabel("kungfusedmike@gmail.com", 2, 1, 1, 1)
+                CreateLabel("Forked By:", 2, 0, 1, 1),
+                CreateLabel("LeonisRTA", 2, 1, 1, 1)
             };
 
             foreach (var label in aboutLabels)
@@ -1420,12 +1464,13 @@ namespace InputVisualizer.UI
             dialog.ButtonCancel.Visible = false;
             dialog.ShowModal(_desktop);
         }
+// changed title of this menu to accurately reflect what it is. "general settings" seemed to not make any sense. Maybe will move com port forwarding here in the future as well. Also was reading into some websocket inplementation, will consider this if viable to use for forwarding to a different input display.
 
-        private void ShowGeneralSettingsDialog()
+        private void ShowNetworkSettingsDialog()
         {
             var dialog = new Dialog
             {
-                Title = "General Config",
+                Title = "Network Settings",
                 TitleTextColor = Color.DarkSeaGreen
             };
 
@@ -1441,31 +1486,30 @@ namespace InputVisualizer.UI
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
-            grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
 
             var serverLabel = CreateLabel("USB2SNES Server:", 0, 0, 1, 1);
             grid.Widgets.Add(serverLabel);
-            var serverTextBox = CreateTextBox(_config.GeneralSettings.Usb2SnesServer.ToString(), 0, 1, 1, 1);
+            var serverTextBox = CreateTextBox(_config.NetworkSettings.Usb2SnesServer.ToString(), 0, 1, 1, 1);
             serverTextBox.Width = 200;
             grid.Widgets.Add(serverTextBox);
 
             var serverPort = CreateLabel("Port:", 0, 2, 1, 1);
             grid.Widgets.Add(serverPort);
-            var portTextBox = CreateTextBox(_config.GeneralSettings.Usb2SnesPort.ToString(), 0, 3, 1, 1);
+            var portTextBox = CreateTextBox(_config.NetworkSettings.Usb2SnesPort.ToString(), 0, 3, 1, 1);
             portTextBox.Width = 50;
             grid.Widgets.Add(portTextBox);
 
-            dialog.Content = grid;
+            dialog.Content = MakeScrollable(grid);
             dialog.Closed += (s, a) =>
             {
                 if (!dialog.Result)
                 {
                     return;
                 }
-                _config.GeneralSettings.Usb2SnesServer = serverTextBox.Text;
-                _config.GeneralSettings.Usb2SnesPort = portTextBox.Text;
+                _config.NetworkSettings.Usb2SnesServer = serverTextBox.Text;
+                _config.NetworkSettings.Usb2SnesPort = portTextBox.Text;
 
-                GeneralSettingsUpdated?.Invoke(this, EventArgs.Empty);
+                NetworkSettingsUpdated?.Invoke(this, EventArgs.Empty);
             };
             dialog.ShowModal(_desktop);
         }
@@ -1478,6 +1522,18 @@ namespace InputVisualizer.UI
                 TitleTextColor = Color.DarkSeaGreen
             };
 
+            // Things added under display are, scaling, Antialiasing, new line settings, square size and the broken shape changer.
+            var originalScale = _config.DisplayConfig.Scale;
+            var originalShapeType = _visualizer?.CurrentShapeType ?? InputVisualizer.ShapeType.Rectangle;
+            var originalCapRadius = _config.DisplayConfig.LineCapRadius;
+            var originalLineSpacing = _config.DisplayConfig.LineSpacing;
+            var originalLineThickness = _config.DisplayConfig.LineThickness;
+            var originalActiveLeftMargin = _config.DisplayConfig.ActiveLineLeftMargin;
+            var originalInactiveLeftMargin = _config.DisplayConfig.InactiveLineLeftMargin;
+            var originalAntiAliasing = _config.DisplayConfig.AntiAliasing;
+            var originalButtonSquareSize = _config.DisplayConfig.ButtonSquareSize;
+            var originalTransparentBackground = _config.DisplayConfig.TransparentBackground;
+
             var grid = new Grid
             {
                 RowSpacing = 8,
@@ -1491,6 +1547,8 @@ namespace InputVisualizer.UI
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
+            grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
+            // Extra column so the UI Scale percentage label (column 5) has a cell.
             grid.ColumnsProportions.Add(new Proportion(ProportionType.Auto));
 
             var layoutLabel = CreateLabel("Layout", 0, 0, 1, 1, Color.DarkSeaGreen);
@@ -1523,12 +1581,36 @@ namespace InputVisualizer.UI
             }
             grid.Widgets.Add(maxContainerCombo);
 
-            var colorsLabel = CreateLabel("Colors", 3, 0, 1, 1, Color.DarkSeaGreen);
+            var uiScaleLabel = CreateLabel("UI Scale", 3, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(uiScaleLabel);
+            var uiScaleSlider = new HorizontalSlider()
+            {
+                GridRow = 3,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.Scale,
+                Minimum = 0.5f,
+                Maximum = 2.0f,
+                Width = 200
+            };
+            grid.Widgets.Add(uiScaleSlider);
+            var uiScaleValueLabel = CreateLabel($"{(int)(uiScaleSlider.Value * 100)}%", 3, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(uiScaleValueLabel);
+
+            // Live preview: Draw() reads DisplayConfig.Scale every frame, so updating
+            // it here resizes the visualization immediately while dragging.
+            uiScaleSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.Scale = uiScaleSlider.Value;
+                uiScaleValueLabel.Text = $"{(int)(uiScaleSlider.Value * 100)}%";
+            };
+
+            var colorsLabel = CreateLabel("Colors", 4, 0, 1, 1, Color.DarkSeaGreen);
             grid.Widgets.Add(colorsLabel);
 
-            var backgroundLabel = CreateLabel("Background", 4, 0, 1, 1, null, HorizontalAlignment.Right);
+            var backgroundLabel = CreateLabel("Background", 5, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(backgroundLabel);
-            var colorButton = CreateButton("Color", 4, 2, 1, 1);
+            var colorButton = CreateButton("Color", 5, 2, 1, 1);
             colorButton.TextColor = _config.DisplayConfig.BackgroundColor;
             colorButton.Click += (s, e) =>
             {
@@ -1536,10 +1618,10 @@ namespace InputVisualizer.UI
             };
             grid.Widgets.Add(colorButton);
 
-            var emptyContainerColorLabel = CreateLabel("Empty Container", 5, 0, 1, 1, null, HorizontalAlignment.Right);
+            var emptyContainerColorLabel = CreateLabel("Empty Container", 6, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(emptyContainerColorLabel);
 
-            var emptyContainerColorButton = CreateButton("Color", 5, 2, 1, 1);
+            var emptyContainerColorButton = CreateButton("Color", 6, 2, 1, 1);
             emptyContainerColorButton.TextColor = _config.DisplayConfig.EmptyContainerColor;
             emptyContainerColorButton.Click += (s, e) =>
             {
@@ -1547,10 +1629,10 @@ namespace InputVisualizer.UI
             };
             grid.Widgets.Add(emptyContainerColorButton);
 
-            var illegalInputColorLabel = CreateLabel("Illegal Inputs", 6, 0, 1, 1, null, HorizontalAlignment.Right);
+            var illegalInputColorLabel = CreateLabel("Illegal Inputs", 7, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(illegalInputColorLabel);
 
-            var illegalInputColorButton = CreateButton("Color", 6, 2, 1, 1);
+            var illegalInputColorButton = CreateButton("Color", 7, 2, 1, 1);
             illegalInputColorButton.TextColor = _config.DisplayConfig.IllegalInputColor;
             illegalInputColorButton.Click += (s, e) =>
             {
@@ -1558,33 +1640,33 @@ namespace InputVisualizer.UI
             };
             grid.Widgets.Add(illegalInputColorButton);
 
-            var linesLabel = CreateLabel("Lines", 7, 0, 1, 1, Color.DarkSeaGreen);
+            var linesLabel = CreateLabel("Lines", 8, 0, 1, 1, Color.DarkSeaGreen);
             grid.Widgets.Add(linesLabel);
 
-            var showIdleLabel = CreateLabel("Idle Lines Enabled", 8, 0, 1, 1, null, HorizontalAlignment.Right);
+            var showIdleLabel = CreateLabel("Idle Lines Enabled", 9, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(showIdleLabel);
             var displayIdleLindesCheck = new CheckBox()
             {
-                GridRow = 8,
+                GridRow = 9,
                 GridColumn = 2,
                 IsChecked = _config.DisplayConfig.DrawIdleLines
             };
             grid.Widgets.Add(displayIdleLindesCheck);
 
-            var lineLengthLabel = CreateLabel("Length", 9, 0, 1, 1, null, HorizontalAlignment.Right);
+            var lineLengthLabel = CreateLabel("Length", 10, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(lineLengthLabel);
 
-            var displayWidthText = CreateTextBox(_config.DisplayConfig.LineLength.ToString(), 9, 2, 1, 1);
+            var displayWidthText = CreateTextBox(_config.DisplayConfig.LineLength.ToString(), 10, 2, 1, 1);
             displayWidthText.Width = 50;
             grid.Widgets.Add(displayWidthText);
 
-            var speedLabel = CreateLabel("Speed", 10, 0, 1, 1, null, HorizontalAlignment.Right);
+            var speedLabel = CreateLabel("Speed", 11, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(speedLabel);
-            var speedMinValueLabel = CreateLabel("Slow", 10, 1, 1, 1, null, HorizontalAlignment.Right);
+            var speedMinValueLabel = CreateLabel("Slow", 11, 1, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(speedMinValueLabel);
             var displaySpeedSpin = new HorizontalSlider()
             {
-                GridRow = 10,
+                GridRow = 11,
                 GridColumn = 2,
                 GridColumnSpan = 1,
                 Value = _config.DisplayConfig.Speed,
@@ -1593,17 +1675,17 @@ namespace InputVisualizer.UI
                 Width = 150
             };
             grid.Widgets.Add(displaySpeedSpin);
-            var speedMaxValueLabel = CreateLabel("Fast", 10, 3, 1, 1);
+            var speedMaxValueLabel = CreateLabel("Fast", 11, 3, 1, 1);
             grid.Widgets.Add(speedMaxValueLabel);
 
-            var dimLineLabel = CreateLabel("Dim Speed", 11, 0, 1, 1, null, HorizontalAlignment.Right);
+            var dimLineLabel = CreateLabel("Dim Speed", 12, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(dimLineLabel);
 
-            var dimLineLabelMinValueLabel = CreateLabel("Instant", 11, 1, 1, 1, null, HorizontalAlignment.Right);
+            var dimLineLabelMinValueLabel = CreateLabel("Instant", 12, 1, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(dimLineLabelMinValueLabel);
             var turnOffLineSpeedSpin = new HorizontalSlider()
             {
-                GridRow = 11,
+                GridRow = 12,
                 GridColumn = 2,
                 GridColumnSpan = 1,
                 Value = _config.DisplayConfig.TurnOffLineSpeed / 50.0f,
@@ -1612,65 +1694,283 @@ namespace InputVisualizer.UI
                 Width = 150
             };
             grid.Widgets.Add(turnOffLineSpeedSpin);
-            var dimLineLabelMaxValueLabel = CreateLabel("Never", 11, 3, 1, 1);
+            var dimLineLabelMaxValueLabel = CreateLabel("Never", 12, 3, 1, 1);
             grid.Widgets.Add(dimLineLabelMaxValueLabel);
 
-            var metricsLabel = CreateLabel("Metrics", 12, 0, 1, 1, Color.DarkSeaGreen);
+            // Line cap radius slider (rounded ends on ActiveLines)
+            var capRadiusLabel = CreateLabel("Line Cap Radius", 13, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(capRadiusLabel);
+
+            var capRadiusSlider = new HorizontalSlider()
+            {
+                GridRow = 13,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.LineCapRadius,
+                Minimum = 0f,
+                Maximum = 6f,
+                Width = 200
+            };
+            grid.Widgets.Add(capRadiusSlider);
+            var capRadiusValueLabel = CreateLabel($"{(int)(capRadiusSlider.Value)}px", 13, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(capRadiusValueLabel);
+
+            capRadiusSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.LineCapRadius = capRadiusSlider.Value;
+                capRadiusValueLabel.Text = $"{(int)(capRadiusSlider.Value)}px";
+            };
+
+            // Spacing between adjacent active lines (row/column pitch).
+            var lineSpacingLabel = CreateLabel("Line Spacing", 14, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(lineSpacingLabel);
+
+            var lineSpacingSlider = new HorizontalSlider()
+            {
+                GridRow = 14,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.LineSpacing,
+                Minimum = 10f,
+                Maximum = 40f,
+                Width = 200
+            };
+            grid.Widgets.Add(lineSpacingSlider);
+            var lineSpacingValueLabel = CreateLabel($"{(int)(lineSpacingSlider.Value)}px", 14, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(lineSpacingValueLabel);
+
+            lineSpacingSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.LineSpacing = (int)Math.Round(lineSpacingSlider.Value);
+                lineSpacingValueLabel.Text = $"{(int)(lineSpacingSlider.Value)}px";
+            };
+
+            // Thickness of the active line body.
+            var lineThicknessLabel = CreateLabel("Line Thickness", 15, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(lineThicknessLabel);
+
+            var lineThicknessSlider = new HorizontalSlider()
+            {
+                GridRow = 15,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.LineThickness,
+                Minimum = 1f,
+                Maximum = 15f,
+                Width = 200
+            };
+            grid.Widgets.Add(lineThicknessSlider);
+            var lineThicknessValueLabel = CreateLabel($"{(int)(lineThicknessSlider.Value)}px", 15, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(lineThicknessValueLabel);
+
+            lineThicknessSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.LineThickness = (int)Math.Round(lineThicknessSlider.Value);
+                lineThicknessValueLabel.Text = $"{(int)(lineThicknessSlider.Value)}px";
+            };
+
+            // Left margin (start gap) for active pressed lines.
+            var activeMarginLabel = CreateLabel("Active Line Left Margin", 16, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(activeMarginLabel);
+
+            var activeMarginSlider = new HorizontalSlider()
+            {
+                GridRow = 16,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.ActiveLineLeftMargin,
+                Minimum = 0f,
+                Maximum = 80f,
+                Width = 200
+            };
+            grid.Widgets.Add(activeMarginSlider);
+            var activeMarginValueLabel = CreateLabel($"{(int)(activeMarginSlider.Value)}px", 16, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(activeMarginValueLabel);
+
+            activeMarginSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.ActiveLineLeftMargin = (int)Math.Round(activeMarginSlider.Value);
+                activeMarginValueLabel.Text = $"{(int)(activeMarginSlider.Value)}px";
+            };
+
+            // Left margin (start gap) for the dim inactive/idle line.
+            var inactiveMarginLabel = CreateLabel("Inactive Line Left Margin", 17, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(inactiveMarginLabel);
+
+            var inactiveMarginSlider = new HorizontalSlider()
+            {
+                GridRow = 17,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.InactiveLineLeftMargin,
+                Minimum = 0f,
+                Maximum = 80f,
+                Width = 200
+            };
+            grid.Widgets.Add(inactiveMarginSlider);
+            var inactiveMarginValueLabel = CreateLabel($"{(int)(inactiveMarginSlider.Value)}px", 17, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(inactiveMarginValueLabel);
+
+            inactiveMarginSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.InactiveLineLeftMargin = (int)Math.Round(inactiveMarginSlider.Value);
+                inactiveMarginValueLabel.Text = $"{(int)(inactiveMarginSlider.Value)}px";
+            };
+
+            var metricsLabel = CreateLabel("Metrics", 18, 0, 1, 1, Color.DarkSeaGreen);
             grid.Widgets.Add(metricsLabel);
-            var durationLabel = CreateLabel("Pressed Durations", 13, 0, 1, 1, null, HorizontalAlignment.Right);
+            var durationLabel = CreateLabel("Pressed Durations", 19, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(durationLabel);
-            var minSecondsShowDurationLabel = CreateLabel("Min", 13, 1, 1, 1, null, HorizontalAlignment.Right);
+            var minSecondsShowDurationLabel = CreateLabel("Min", 19, 1, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(minSecondsShowDurationLabel);
-            var pressThresholdText = CreateTextBox(_config.DisplayConfig.MinDisplayDuration.ToString(), 13, 2, 1, 1);
+            var pressThresholdText = CreateTextBox(_config.DisplayConfig.MinDisplayDuration.ToString(), 19, 2, 1, 1);
             pressThresholdText.Width = 50;
             grid.Widgets.Add(pressThresholdText);
-            var displayDurationLabel = CreateLabel("Enabled", 13, 3, 1, 1);
+            var displayDurationLabel = CreateLabel("Enabled", 19, 3, 1, 1);
             grid.Widgets.Add(displayDurationLabel);
 
             var displayDurationCheck = new CheckBox()
             {
-                GridRow = 13,
+                GridRow = 19,
                 GridColumn = 4,
                 IsChecked = _config.DisplayConfig.DisplayDuration,
             };
             grid.Widgets.Add(displayDurationCheck);
 
-            var mashLabel = CreateLabel("Mash Counts", 14, 0, 1, 1, null, HorizontalAlignment.Right);
+            var mashLabel = CreateLabel("Mash Counts", 20, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(mashLabel);
-            var minMashLabel = CreateLabel("Min", 14, 1, 1, 1, null, HorizontalAlignment.Right);
+            var minMashLabel = CreateLabel("Min", 20, 1, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(minMashLabel);
-            var mashThresholdText = CreateTextBox(_config.DisplayConfig.MinDisplayFrequency.ToString(), 14, 2, 1, 1);
+            var mashThresholdText = CreateTextBox(_config.DisplayConfig.MinDisplayFrequency.ToString(), 20, 2, 1, 1);
             mashThresholdText.Width = 50;
             grid.Widgets.Add(mashThresholdText);
-            var displayFrequencyLabel = CreateLabel("Enabled", 14, 3, 1, 1);
+            var displayFrequencyLabel = CreateLabel("Enabled", 20, 3, 1, 1);
             grid.Widgets.Add(displayFrequencyLabel);
 
             var displayFrequencyCheck = new CheckBox()
             {
-                GridRow = 14,
+                GridRow = 20,
                 GridColumn = 4,
                 IsChecked = _config.DisplayConfig.DisplayFrequency,
             };
             grid.Widgets.Add(displayFrequencyCheck);
 
-            var illegalInputsLabel = CreateLabel("Illegal D-Pad Input Display", 15, 0, 1, 1, null, HorizontalAlignment.Right);
+            var illegalInputsLabel = CreateLabel("Illegal D-Pad Input Display", 21, 0, 1, 1, null, HorizontalAlignment.Right);
             grid.Widgets.Add(illegalInputsLabel);
-            var illegalInputsEnabledLabel = CreateLabel("Enabled", 15, 3, 1, 1);
+            var illegalInputsEnabledLabel = CreateLabel("Enabled", 21, 3, 1, 1);
             grid.Widgets.Add(illegalInputsEnabledLabel);
 
             var illegalInputCheck = new CheckBox()
             {
-                GridRow = 15,
+                GridRow = 21,
                 GridColumn = 4,
                 IsChecked = _config.DisplayConfig.DisplayIllegalInputs,
             };
             grid.Widgets.Add(illegalInputCheck);
 
-            dialog.Content = grid;
+            // Shape selector for the NanoVG vector demo shapes.
+            var shapeLabel = CreateLabel("Shape", 22, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(shapeLabel);
+
+            var shapeCombo = CreateComboBox(22, 2, 1, 1);
+            foreach (InputVisualizer.ShapeType value in Enum.GetValues(typeof(InputVisualizer.ShapeType)))
+            {
+                var item = new ListItem(value.GetDescription(), Color.White, value);
+                shapeCombo.Items.Add(item);
+                if (_visualizer?.CurrentShapeType == value)
+                {
+                    shapeCombo.SelectedItem = item;
+                }
+            }
+            shapeCombo.SelectedIndexChanged += (s, e) =>
+            {
+                if (shapeCombo.SelectedItem is ListItem li)
+                {
+                    _visualizer!.CurrentShapeType = (InputVisualizer.ShapeType)li.Tag;
+                }
+            };
+            grid.Widgets.Add(shapeCombo);
+
+            var renderingLabel = CreateLabel("Rendering", 23, 0, 1, 1, Color.DarkSeaGreen);
+            grid.Widgets.Add(renderingLabel);
+
+            var antiAliasLabel = CreateLabel("Anti-Aliasing", 24, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(antiAliasLabel);
+            var antiAliasCheck = new CheckBox()
+            {
+                GridRow = 24,
+                GridColumn = 2,
+                IsChecked = _config.DisplayConfig.AntiAliasing,
+            };
+            grid.Widgets.Add(antiAliasCheck);
+
+            // Live preview: Draw() reads the flag every frame.
+            antiAliasCheck.Click += (s, e) =>
+            {
+                _config.DisplayConfig.AntiAliasing = antiAliasCheck.IsChecked;
+            };
+
+            // Size of the square drawn next to each button.
+            var squareSizeLabel = CreateLabel("Button Square Size", 25, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(squareSizeLabel);
+
+            var squareSizeSlider = new HorizontalSlider()
+            {
+                GridRow = 25,
+                GridColumn = 2,
+                GridColumnSpan = 3,
+                Value = _config.DisplayConfig.ButtonSquareSize,
+                Minimum = 5f,
+                Maximum = 15f,
+                Width = 200
+            };
+            grid.Widgets.Add(squareSizeSlider);
+            var squareSizeValueLabel = CreateLabel($"{(int)(squareSizeSlider.Value)}px", 25, 5, 1, 1, null, HorizontalAlignment.Left);
+            grid.Widgets.Add(squareSizeValueLabel);
+
+            squareSizeSlider.ValueChanged += (s, e) =>
+            {
+                _config.DisplayConfig.ButtonSquareSize = (int)Math.Round(squareSizeSlider.Value);
+                squareSizeValueLabel.Text = $"{(int)(squareSizeSlider.Value)}px";
+            };
+
+            // Makes the window background see-through (Windows layered window).
+            var transparentLabel = CreateLabel("Transparent Background", 26, 0, 1, 1, null, HorizontalAlignment.Right);
+            grid.Widgets.Add(transparentLabel);
+            var transparentCheck = new CheckBox()
+            {
+                GridRow = 26,
+                GridColumn = 2,
+                IsChecked = _config.DisplayConfig.TransparentBackground,
+            };
+            grid.Widgets.Add(transparentCheck);
+
+            // Live preview: apply immediately so the change is visible behind the dialog.
+            transparentCheck.Click += (s, e) =>
+            {
+                _config.DisplayConfig.TransparentBackground = transparentCheck.IsChecked;
+                _visualizer?.ApplyWindowTransparency();
+            };
+
+            dialog.Content = MakeScrollable(grid);
             dialog.Closed += (s, a) =>
             {
                 if (!dialog.Result)
                 {
+                    _config.DisplayConfig.Scale = originalScale;
+                    _config.DisplayConfig.LineCapRadius = originalCapRadius;
+                    _config.DisplayConfig.LineSpacing = originalLineSpacing;
+                    _config.DisplayConfig.LineThickness = originalLineThickness;
+                    _config.DisplayConfig.ActiveLineLeftMargin = originalActiveLeftMargin;
+                    _config.DisplayConfig.InactiveLineLeftMargin = originalInactiveLeftMargin;
+                    _config.DisplayConfig.AntiAliasing = originalAntiAliasing;
+                    _config.DisplayConfig.ButtonSquareSize = originalButtonSquareSize;
+                    _config.DisplayConfig.TransparentBackground = originalTransparentBackground;
+                    _visualizer?.ApplyWindowTransparency();
+                    if (_visualizer != null)
+                    {
+                        _visualizer.CurrentShapeType = originalShapeType;
+                    }
                     return;
                 }
                 if (int.TryParse(displayWidthText.Text, out var displayWidth))
@@ -1699,6 +1999,14 @@ namespace InputVisualizer.UI
                 _config.DisplayConfig.EmptyContainerColor = emptyContainerColorButton.TextColor;
                 _config.DisplayConfig.IllegalInputColor = illegalInputColorButton.TextColor;
                 _config.DisplayConfig.DisplayIllegalInputs = illegalInputCheck.IsChecked;
+                _config.DisplayConfig.Scale = uiScaleSlider.Value;
+                _config.DisplayConfig.LineSpacing = (int)Math.Round(lineSpacingSlider.Value);
+                _config.DisplayConfig.LineThickness = (int)Math.Round(lineThicknessSlider.Value);
+                _config.DisplayConfig.ActiveLineLeftMargin = (int)Math.Round(activeMarginSlider.Value);
+                _config.DisplayConfig.InactiveLineLeftMargin = (int)Math.Round(inactiveMarginSlider.Value);
+                _config.DisplayConfig.AntiAliasing = antiAliasCheck.IsChecked;
+                _config.DisplayConfig.ButtonSquareSize = (int)Math.Round(squareSizeSlider.Value);
+                _config.DisplayConfig.TransparentBackground = transparentCheck.IsChecked;
 
                 DisplaySettingsUpdated?.Invoke(this, EventArgs.Empty);
             };

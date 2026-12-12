@@ -9,9 +9,7 @@ namespace InputVisualizer.RetroSpy
 {
     internal static class SignalTool
     {
-        /// <summary>
-        /// Reads a byte of data from a string of 8 bits in a controller data packet.
-        /// </summary>
+
         public static byte ReadByte(byte[] packet, int offset, byte numBits = 8, byte mask = 0x0F)
         {
             byte val = 0;

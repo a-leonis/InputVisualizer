@@ -8,6 +8,7 @@ namespace InputVisualizer.Config
     {
         public RetroSpyControllerType ControllerType { get; set; }
         public string ComPortName { get; set; }
+        public string ForwardComPortName { get; set; } = "";
         public RetrySpyButtonMappingSet NES { get; set; } = new RetrySpyButtonMappingSet();
         public RetrySpyButtonMappingSet SNES { get; set; } = new RetrySpyButtonMappingSet();
         public RetrySpyButtonMappingSet Genesis { get; set; } = new RetrySpyButtonMappingSet();

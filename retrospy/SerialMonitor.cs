@@ -29,29 +29,44 @@ namespace InputVisualizer.RetroSpy
         public event EventHandler<PacketDataEventArgs>? PacketReceived;
         public event EventHandler? Disconnected;
 
+// this stuff again is bad code, since at this point none of the ports would be shared, but don't want to break atm, will clean up later.
+
+        public event EventHandler<byte[]>? RawDataReceived;
+
         private SerialPort? _datPort;
         private readonly List<byte> _localBuffer;
         private Timer? _timer;
 
-        public SerialMonitor(string? portName, bool useLagFix, bool printerMode = false)
+        public SerialMonitor(string? portName, bool useLagFix, bool printerMode = false, SerialPort? sharedPort = null)
         {
             _localBuffer = new List<byte>();
-            _datPort = new SerialPort(portName != null ? portName.Split(' ')[0] : "", useLagFix ? 57600 : BAUD_RATE)
+
+
+            if (sharedPort != null)
             {
-                Handshake = Handshake.RequestToSend,
-                DtrEnable = true
-            };
+                _datPort = sharedPort;
+
+            }
+            else
+            {
+                _datPort = new SerialPort(portName != null ? portName.Split(' ')[0] : "", useLagFix ? 57600 : BAUD_RATE)
+                {
+                    Handshake = Handshake.RequestToSend,
+                    DtrEnable = true
+                };
+            }
         }
+
+// cant use shared port, so this again is just gross
 
         public void Start()
         {
-            if (_timer != null)
+            if (_timer != null) return;
+            if (_datPort != null && _datPort.IsOpen == false)
             {
-                return;
+                _localBuffer.Clear();
+                _datPort.Open();
             }
-
-            _localBuffer.Clear();
-            _datPort?.Open();
 
             _timer = new Timer(TIMER_MS);
             _timer.Elapsed += Tick;
@@ -88,9 +103,18 @@ namespace InputVisualizer.RetroSpy
             try
             {
                 int readCount = _datPort.BytesToRead;
-                byte[] readBuffer = new byte[readCount];
-                _ = _datPort.Read(readBuffer, 0, readCount);
-                _localBuffer.AddRange(readBuffer);
+                if (readCount > 0)
+                {
+                    byte[] readBuffer = new byte[readCount];
+                    int read = _datPort.Read(readBuffer, 0, readCount);
+                    if (read > 0)
+                    {
+                        byte[] chunk = read == readCount ? readBuffer : readBuffer[..read];
+                        _localBuffer.AddRange(chunk);
+                        
+                        try { RawDataReceived?.Invoke(this, chunk); } catch { }
+                    }
+                }
             }
             catch (IOException)
             {

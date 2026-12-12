@@ -2,6 +2,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -10,16 +11,23 @@ namespace InputVisualizer
     public class CommonTextures
     {
         public Texture2D Pixel {  get; set; }
+        public Texture2D RoundCap { get; set; }
         public Texture2D IllegalInput { get; set; }
 
         public Dictionary<string, Texture2D> ButtonImages = new Dictionary<string, Texture2D>();
         public SpriteFontBase Font18;
         public FontSystem FontSystem;
 
+        private GraphicsDevice _graphicsDevice;
+
         public void Init( GraphicsDevice graphicsDevice, ContentManager content )
         {
+            _graphicsDevice = graphicsDevice;
+
             Pixel = new Texture2D(graphicsDevice, 1, 1, false, SurfaceFormat.Color);
             Pixel.SetData(new Color[] { Color.White });
+
+            RegenerateRoundCap(2.0f);
 
             ButtonImages.Add(ButtonType.UP.ToString(), content.Load<Texture2D>("up_button"));
             ButtonImages.Add(ButtonType.DOWN.ToString(), content.Load<Texture2D>("down_button"));
@@ -54,6 +62,33 @@ namespace InputVisualizer
             FontSystem = new FontSystem();
             FontSystem.AddFont(File.ReadAllBytes(@"Fonts\DroidSans.ttf"));
             Font18 = FontSystem.GetFont(18);
+        }
+
+//very poor attempt at trying to make a rounded visual :/
+
+        public void RegenerateRoundCap(float radius)
+        {
+            if (_graphicsDevice == null)
+            {
+                return;
+            }
+
+            var diameter = Math.Max(1, (int)Math.Ceiling(radius * 2f));
+            var newCap = new Texture2D(_graphicsDevice, diameter, diameter, false, SurfaceFormat.Color);
+            var capData = new Color[diameter * diameter];
+            var rad = diameter / 2f;
+            var center = new Vector2(rad, rad);
+            for (var y = 0; y < diameter; y++)
+            {
+                for (var x = 0; x < diameter; x++)
+                {
+                    var dist = Vector2.Distance(new Vector2(x, y), center);
+                    capData[y * diameter + x] = dist <= rad ? Color.White : Color.Transparent;
+                }
+            }
+            newCap.SetData(capData);
+            RoundCap?.Dispose();
+            RoundCap = newCap;
         }
     }
 }

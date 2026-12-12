@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using System.IO;
+using System.IO.Ports;
 using System.Reflection;
 using System.Linq;
 using InputVisualizer.Config;
@@ -16,6 +17,7 @@ using System.Threading.Tasks;
 using InputVisualizer.RetroSpyStateHandlers;
 using InputVisualizer.VisualizationEngines;
 using FontStashSharp;
+using NvgSharp;
 
 namespace InputVisualizer
 {
@@ -28,19 +30,38 @@ namespace InputVisualizer
         private Usb2SnesGameList _usb2SnesGameList;
         private GameUI _ui;
         private GameState _gameState;
-        private Matrix _matrix = Matrix.CreateScale(2f, 2f, 2f);
+        // Set every frame in Draw() from DisplayConfig.Scale.
+        private Matrix _matrix;
+        // Transparency is applied once after the game window is shown.
+        private bool _startupWindowTransparencyApplied;
+        // Base zoom for the input visualization. The UI Scale setting
+        // (0.5 - 2.0) multiplies this, so 100% keeps the historical 2x look.
+        private const float BASE_RENDER_SCALE = 2f;
         private IControllerReader _retroSpyControllerReader;
         public ISSHControllerReader _misterControllerReader;
         private RetroSpyControllerHandler _retroSpyControllerHandler;
         private KeyboardHook _keyboardHook;
         private Usb2SnesClient _usb2snesClient;
 
-        private RectangleEngine _rectangleEngine = new RectangleEngine();
+        private ShapeEngine _shapeEngine = new ShapeEngine();
         private Dictionary<string, SystemGamePadInfo> _systemGamePads = new Dictionary<string, SystemGamePadInfo>();
         private Dictionary<string, SystemJoyStickInfo> _systemJoysticks = new Dictionary<string, SystemJoyStickInfo>();
         private Dictionary<string, int> _joystickButtonIndexLookup = new Dictionary<string, int>();
         private bool _drawNoButtonsMappedWarning;
 
+        // Trying to implement nvgsharp as is documented in myra example/sample sheet. Rn not going too well. Currently the shapes function is broken. I have some antialiasing features enable but ngl Idk if I could have done that without nvgsharp. Still learning. *shrugs*
+        private NvgSharp.NvgContext _context;
+        // Shape type for vector graphics rendering
+        public enum ShapeType
+        {
+            Rectangle,
+            Circle,
+            Triangle,
+            Line,
+            Ring
+        }
+
+        public ShapeType CurrentShapeType = ShapeType.Rectangle;
         private const int DEFAULT_SCREEN_WIDTH = 1024;
         private const int DEFAULT_SCREEN_HEIGHT = 768;
         private const string CONTENT_ROOT = "Content";
@@ -72,6 +93,7 @@ namespace InputVisualizer
             SetCurrentLayout();
             InitInputSource().GetAwaiter().GetResult();
             _gameState.ResetPurgeTimer(1.5f);
+
             base.Initialize();
         }
 
@@ -95,7 +117,7 @@ namespace InputVisualizer
             _ui.MisterSettingsUpdated += UI_MisterSettingsUpdated;
             _ui.MisterConnectionRequested += UI_MisterConnectionRequested;
             _ui.RefreshInputSources += UI_RefreshInputSources;
-            _ui.GeneralSettingsUpdated += UI_GeneralSettingsUpdated;
+            _ui.NetworkSettingsUpdated += UI_NetworkSettingsUpdated;
             _ui.Init(_systemGamePads, _systemJoysticks, _usb2snesClient.Devices, _usb2SnesGameList);
         }
 
@@ -150,7 +172,7 @@ namespace InputVisualizer
             await InitInputSource();
         }
 
-        private async void UI_GeneralSettingsUpdated(object sender, EventArgs e)
+        private async void UI_NetworkSettingsUpdated(object sender, EventArgs e)
         {
             _config.Save();
             await RefreshInputSources();
@@ -182,7 +204,25 @@ namespace InputVisualizer
             _gameState.UpdateSpeed(_config.DisplayConfig.Speed);
             _gameState.DisplayIllegalInputs = _config.DisplayConfig.DisplayIllegalInputs;
             SetCurrentLayout();
+
+            // Regenerate the round-cap texture when the radius changes.
+            _commonTextures.RegenerateRoundCap(_config.DisplayConfig.LineCapRadius);
+
+            ApplyWindowTransparency();
+
             _config.Save();
+        }
+// window transparenct toggle.
+        public void ApplyWindowTransparency()
+        {
+            if (_config == null)
+            {
+                return;
+            }
+
+            WindowTransparency.Apply(
+                _config.DisplayConfig.TransparentBackground,
+                _config.DisplayConfig.BackgroundColor);
         }
 
         private async Task SetCurrentInputSource(string id)
@@ -253,7 +293,7 @@ namespace InputVisualizer
 
         private async Task RefreshUsb2SnesDeviceList()
         {
-            _usb2snesClient.SetServer(_config.GeneralSettings.Usb2SnesServer, _config.GeneralSettings.Usb2SnesPort);
+            _usb2snesClient.SetServer(_config.NetworkSettings.Usb2SnesServer, _config.NetworkSettings.Usb2SnesPort);
             await _usb2snesClient.GetDeviceList();
             LoadUsb2SnesGameList();
         }
@@ -330,30 +370,30 @@ namespace InputVisualizer
             _config.MisterConfig.GenerateButtonMappings();
             _config.Usb2SnesConfig.GenerateButtonMappings();
         }
-
+// updated file names to reflect future plans that currently do not work. Instead of rectangle, they say shape now.
         private void SetCurrentLayout()
         {
-            _rectangleEngine.UpdateContainerSettings(_config.DisplayConfig.MaxContainers, _config.DisplayConfig.EmptyContainerColor, _config.DisplayConfig.IllegalInputColor);
+            _shapeEngine.UpdateContainerSettings(_config.DisplayConfig.MaxContainers, _config.DisplayConfig.EmptyContainerColor, _config.DisplayConfig.IllegalInputColor);
             switch (_config.DisplayConfig.Layout)
             {
                 case DisplayLayoutStyle.Horizontal:
                     {
-                        _rectangleEngine.SetOrientation(RectangeOrientation.Right);
+                        _shapeEngine.SetOrientation(ShapeOrientation.Right);
 
                         break;
                     }
                 case DisplayLayoutStyle.VerticalDown:
                     {
-                        _rectangleEngine.SetOrientation(RectangeOrientation.Down);
+                        _shapeEngine.SetOrientation(ShapeOrientation.Down);
                         break;
                     }
                 case DisplayLayoutStyle.VerticalUp:
                     {
-                        _rectangleEngine.SetOrientation(RectangeOrientation.Up);
+                        _shapeEngine.SetOrientation(ShapeOrientation.Up);
                         break;
                     }
             }
-            _gameState.CurrentLayout = _rectangleEngine;
+            _gameState.CurrentLayout = _shapeEngine;
             _gameState.CurrentLayout.Clear(_gameState);
         }
 
@@ -419,12 +459,25 @@ namespace InputVisualizer
             InitButtons();
         }
 
+// current configuration change for the com port management. Have added an option to be able to forward all data received via com port, to a new comport to use an additional input display alongside visualizer for a better controller like representation. maybe one day we won't need this. This does however require the use onf com0com which at this point in time is unmaintened.
         private void CloseCurrentInputMode()
         {
+            // Stop the forwarder before the reader closes the shared source port.
+            if (_comPortForwarder != null)
+            {
+                _comPortForwarder.Dispose();
+                _comPortForwarder = null;
+            }
             if (_retroSpyControllerReader != null)
             {
                 _retroSpyControllerReader.Finish();
                 _retroSpyControllerReader = null;
+            }
+            if (_retroSpyComPort != null)
+            {
+                try { if (_retroSpyComPort.IsOpen) _retroSpyComPort.Close(); } catch { }
+                try { _retroSpyComPort.Dispose(); } catch { }
+                _retroSpyComPort = null;
             }
             if (_misterControllerReader != null)
             {
@@ -434,6 +487,9 @@ namespace InputVisualizer
             _gameState.ConnectedToMister = false;
             _usb2snesClient.StopListening();
         }
+// Redundant code of a first attempt at trying to forward the same data, seems that this is not optimal and causes issues or one program to crash or not receive code. tried deleting it but need to find either other references or what is preventing me from removing this as I get errors otherwise.
+        private SerialPort? _retroSpyComPort;  
+        private ComPortForwarder? _comPortForwarder;
 
         private void InitRetroSpyInputSource()
         {
@@ -441,37 +497,68 @@ namespace InputVisualizer
             {
                 try
                 {
+                    _retroSpyComPort = new SerialPort(_config.RetroSpyConfig.ComPortName, 115200)
+                    {
+                        Handshake = Handshake.RequestToSend,
+                        DtrEnable = true,
+                        ReadTimeout = 50,
+                        WriteTimeout = 50
+                    };
+                    _retroSpyComPort.Open();
+
+//working forwarding code. tldr bring in data from one com port, forward to com port opened by com0com then the out put from com0com gets read by an external program, eg Retrospy
+
+                    var serialMonitor = new RetroSpy.SerialMonitor(portName: null, useLagFix: false, sharedPort: _retroSpyComPort);
+
                     switch (_config.RetroSpyConfig.ControllerType)
                     {
                         case RetroSpyControllerType.NES:
-                            {
-                                _retroSpyControllerReader = new SerialControllerReader(_config.RetroSpyConfig.ComPortName, false, SuperNESandNES.ReadFromPacketNES);
-                                _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
-                                break;
-                            }
+                            _retroSpyControllerReader = new SerialControllerReader(serialMonitor, SuperNESandNES.ReadFromPacketNES);
+                            _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
+                            break;
                         case RetroSpyControllerType.SNES:
-                            {
-                                _retroSpyControllerReader = new SerialControllerReader(_config.RetroSpyConfig.ComPortName, false, SuperNESandNES.ReadFromPacketSNES);
-                                _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
-                                break;
-                            }
+                            _retroSpyControllerReader = new SerialControllerReader(serialMonitor, SuperNESandNES.ReadFromPacketSNES);
+                            _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
+                            break;
                         case RetroSpyControllerType.Genesis:
-                            {
-                                _retroSpyControllerReader = new SerialControllerReader(_config.RetroSpyConfig.ComPortName, false, Sega.ReadFromPacket);
-                                _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
-                                break;
-                            }
+                            _retroSpyControllerReader = new SerialControllerReader(serialMonitor, Sega.ReadFromPacket);
+                            _retroSpyControllerHandler = new RetroSpyControllerHandler(_gameState);
+                            break;
                         case RetroSpyControllerType.Playstation:
-                            {
-                                _retroSpyControllerReader = new SerialControllerReader(_config.RetroSpyConfig.ComPortName, false, Playstation2.ReadFromPacket);
-                                _retroSpyControllerHandler = new PlaystationHandler(_gameState);
-                                break;
-                            }
+                            _retroSpyControllerReader = new SerialControllerReader(serialMonitor, Playstation2.ReadFromPacket);
+                            _retroSpyControllerHandler = new PlaystationHandler(_gameState);
+                            break;
                         default:
+                            _ui.ShowMessage("RetroSpy Error", "Invalid controller type selected");
+                            _retroSpyComPort?.Close();
+                            _retroSpyComPort = null;
+                            return;
+                    }
+
+                    var forwardPortName = _config.RetroSpyConfig.ForwardComPortName;
+                    if (!string.IsNullOrEmpty(forwardPortName))
+                    {
+                        if (string.Equals(forwardPortName, _config.RetroSpyConfig.ComPortName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _ui.ShowMessage("RetroSpy Error",
+                                "The source COM port and the forward COM port are the same. " +
+                                "Select a com0com port to forward to, and point the other RetroSpy at the paired com0com port.");
+                        }
+                        else
+                        {
+                            var forwarder = new RetroSpy.ComPortForwarder(forwardPortName, 115200);
+                            if (forwarder.Start(out var forwardError))
                             {
-                                _ui.ShowMessage("RetroSpy Error", "Invalid controller type selected");
-                                return;
+                                _comPortForwarder = forwarder;
+                                serialMonitor.RawDataReceived += (s, data) => forwarder.Forward(data);
                             }
+                            else
+                            {
+                                forwarder.Dispose();
+                                _ui.ShowMessage("RetroSpy Error",
+                                    "Could not open forward COM port '" + forwardPortName + "': " + forwardError);
+                            }
+                        }
                     }
 
                     _retroSpyControllerReader.ControllerStateChanged += RetroSpy_ControllerStateChanged;
@@ -479,7 +566,13 @@ namespace InputVisualizer
                 }
                 catch (Exception ex)
                 {
-                    _ui.ShowMessage("RetroSpy Error", ex.Message);
+                    _comPortForwarder?.Dispose();
+                    _comPortForwarder = null;
+                    _retroSpyControllerReader = null;
+                    try { _retroSpyComPort?.Dispose(); } catch { }
+                    _retroSpyComPort = null;
+                    _ui.ShowMessage("RetroSpy Error",
+                        "Could not open source COM port '" + _config.RetroSpyConfig.ComPortName + "': " + ex.Message);
                 }
             }
         }
@@ -813,6 +906,10 @@ namespace InputVisualizer
         {
             _spriteBatch = new SpriteBatch(GraphicsDevice);
             _commonTextures.Init(GraphicsDevice, Content);
+            _context = new NvgSharp.NvgContext(GraphicsDevice, false);
+
+            // Apply the saved transparent-background setting once the window exists.
+            ApplyWindowTransparency();
         }
 
         protected override void Update(GameTime gameTime)
@@ -1257,14 +1354,98 @@ namespace InputVisualizer
 
         protected override void Draw(GameTime gameTime)
         {
+// transparency for game window. as stated in the transparency file, this may not 100% work correctly.
+            if (!_startupWindowTransparencyApplied)
+            {
+                ApplyWindowTransparency();
+                _startupWindowTransparencyApplied = true;
+            }
+
             GraphicsDevice.Clear(_config.DisplayConfig.BackgroundColor);
-            _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, _matrix);
+
+            // Apply the configured UI scale to the actual input visualization.
+            var uiScale = _config.DisplayConfig.Scale;
+            if (uiScale <= 0f)
+            {
+                uiScale = 1f;
+            }
+            var renderScale = BASE_RENDER_SCALE * uiScale;
+            _matrix = Matrix.CreateScale(renderScale, renderScale, 1f);
+
+// poor implementation of anti aliassing. idk how to make it better atm, probably will need help.
+            var samplerState = _config.DisplayConfig.AntiAliasing
+                ? SamplerState.LinearClamp
+                : SamplerState.PointClamp;
+
+            _spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, samplerState, null, null, null, _matrix);
             _gameState.CurrentLayout?.Draw(_spriteBatch, _config, _gameState, gameTime, _commonTextures);
             if (_drawNoButtonsMappedWarning)
             {
                 _spriteBatch.DrawString(_commonTextures.Font18, "Map buttons from menu", new Vector2(15, 30), Color.DarkSeaGreen);
             }
             _spriteBatch.End();
+
+// Leftover shape stuff again. This does not work.
+            _context.Scale(_config.DisplayConfig.Scale, _config.DisplayConfig.Scale);
+            switch (CurrentShapeType)
+            {
+                case ShapeType.Circle:
+                    _context.BeginPath();
+                    _context.FillColor(new Microsoft.Xna.Framework.Color(50, 50, 50, 180));
+                    _context.Circle(200, 60, 50);
+                    _context.Fill();
+                    break;
+                case ShapeType.Triangle:
+                    _context.BeginPath();
+                    _context.FillColor(new Microsoft.Xna.Framework.Color(50, 50, 50, 180));
+                    _context.MoveTo(200, 20);
+                    _context.LineTo(300, 120);
+                    _context.LineTo(100, 120);
+                    _context.ClosePath();
+                    _context.Fill();
+                    break;
+                case ShapeType.Line:
+                    _context.BeginPath();
+                    _context.StrokeWidth(3);
+                    _context.MoveTo(50, 60);
+                    _context.LineTo(350, 60);
+                    _context.StrokeColor(new Microsoft.Xna.Framework.Color(255, 255, 255, 200));
+                    _context.Stroke();
+                    break;
+                case ShapeType.Ring:
+                    _context.BeginPath();
+                    _context.FillColor(new Microsoft.Xna.Framework.Color(50, 50, 50, 180));
+                    _context.Circle(200, 60, 50);
+                    _context.StrokeWidth(5);
+                    _context.StrokeColor(new Microsoft.Xna.Framework.Color(255, 200, 50, 200));
+                    _context.Stroke();
+                    // Draw hole
+                    _context.BeginPath();
+                    _context.FillColor(new Microsoft.Xna.Framework.Color(0, 0, 0, 255));
+                    _context.Circle(200, 60, 40);
+                    _context.Fill();
+                    break;
+                case ShapeType.Rectangle:
+                default:
+                    _context.BeginPath();
+                    _context.FillColor(new Microsoft.Xna.Framework.Color(50, 50, 50, 180));
+                    _context.Rect(20, 20, 300, 100);
+                    _context.Fill();
+
+                    // Example: Draw a border-styled button-like shape
+                    _context.StrokeWidth(3);
+                    _context.BeginPath();
+                    _context.MoveTo(20, 20);
+                    _context.LineTo(320, 20);
+                    _context.LineTo(320, 120);
+                    _context.LineTo(20, 120);
+                    _context.LineTo(20, 20);
+                    _context.ClosePath();
+                    _context.StrokeColor(new Microsoft.Xna.Framework.Color(255, 255, 255, 200));
+                    _context.Stroke();
+                    break;
+            }
+
             _ui.Render();
             base.Draw(gameTime);
         }

@@ -23,6 +23,15 @@ namespace InputVisualizer.RetroSpy
             _serialMonitor.Disconnected += SerialMonitor_Disconnected;
         }
 
+        // Need to rework this code, but tldr still has leftovers from when i tried to use the same port for forwarding. twas a bad idea, but rn it works.
+        public SerialControllerReader(SerialMonitor serialMonitor, Func<byte[]?, ControllerStateEventArgs?> packetParser)
+        {
+            _packetParser = packetParser;
+            _serialMonitor = serialMonitor;
+            _serialMonitor.PacketReceived += SerialMonitor_PacketReceived;
+            _serialMonitor.Disconnected += SerialMonitor_Disconnected;
+        }
+
         public void Start()
         {
             _serialMonitor.Start();
