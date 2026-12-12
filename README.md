@@ -1,4 +1,3 @@
-### NOT CURRENTLY IN FUNCTIONAL STATE
 # Original Github Repo
 
 https://github.com/kfmike/InputVisualizer
