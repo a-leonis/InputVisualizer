@@ -39,6 +39,7 @@ https://com0com.sourceforge.net/
 - Under the "Forward COM port" drop down, select the first virtual com port you created when you installed com0com.
 - customize the button colors if you like, then click ok.
 - Launch RetroSpy
+- Enable "Don't Filter COM Ports" in the options menu.
 - When Selecting the COM port in RetroSpy select the second virtual com port that you made when intsalliong com0com. DO NOT select the same ones that Input-Visualizer is using for either your input display OR the port that Input-Visualizer is using. You WILL get an "Access denied" error message.
 - From here you can use RetroSpy like normal. With the Input Visualizer.
 
