@@ -10,7 +10,7 @@ Most of the work in this project came from that repo, so big thanks to kfmike fo
 
 - Updated for compatibity with modern systems. As far as I can tell on my PCs, I don't get either system stutters or framerate issues that were reported in the previous version with amd or intel cpus and on my amd, nvidia and intel gpus. Your results may vary.
 - Still currently Windows only atm. Sorry.
-- Added Com Port forwarding, which allows the use of another input display program (such as retrospy) in conjunction with the visualizer. Requires 3rd com0com driver installation. See below for more details and instructions.
+- Added Com Port forwarding, which allows the use of another input display program (such as retrospy) in conjunction with the visualizer. Requires 3rd party com0com driver installation. See below for more details and instructions.
 - Added UI scaling feature as well as other quality of life tweakes regarding the size of the UI as well as scrolling within settings windows.
 - Added appearance customization features for the visualizer so that the user can adjust the size, spacing and thickness.
 - optional rounding, kinda shotty but kinda works
